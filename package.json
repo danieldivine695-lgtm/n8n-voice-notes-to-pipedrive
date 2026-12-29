@@ -1,0 +1,12 @@
+{
+  "name": "n8n-voice-notes-to-pipedrive",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Turns a sales rep's Telegram voice note into Pipedrive notes, deal changes and activities.",
+  "scripts": {
+    "test": "node test.js"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

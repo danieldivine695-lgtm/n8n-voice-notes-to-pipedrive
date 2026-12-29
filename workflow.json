@@ -1,0 +1,1091 @@
+{
+  "name": "Voice notes to Pipedrive: Telegram voice memos to CRM updates (transcription, Claude)",
+  "nodes": [
+    {
+      "id": "d2000000-0000-4000-a000-000000000001",
+      "name": "Telegram: voice note",
+      "type": "n8n-nodes-base.telegramTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "updates": [
+          "message"
+        ],
+        "additionalFields": {}
+      },
+      "webhookId": "d2b5e7a1-3c9d-4f26-8a40-6e1b9c2d4f73",
+      "credentials": {
+        "telegramApi": {
+          "id": null,
+          "name": "Telegram bot (sales voice notes)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000002",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        0
+      ],
+      "parameters": {
+        "jsCode": "// Edit these values for each client.\nconst s = {\n  \"COMPANY\": \"Northgate Digital\",\n  \"MODEL\": \"claude-opus-5-6\",\n  \"TIMEZONE\": \"Europe/London\",\n  \"MAX_SECONDS\": 300,\n  \"MIN_CONFIDENCE\": 0.75,\n  \"MAX_VALUE_JUMP\": 5,\n  \"REPS\": {\n    \"6120045571\": {\n      \"name\": \"Marcus Bell\",\n      \"pipedrive_user_id\": 2150311\n    }\n  },\n  \"STAGES\": {\n    \"Lead in\": 1,\n    \"Contact made\": 2,\n    \"Meeting held\": 3,\n    \"Proposal sent\": 4,\n    \"Negotiation\": 5\n  }\n};\ns.NOW = $now.toISO();\ns.TODAY = $now.setZone(s.TIMEZONE || 'Europe/London').toISODate();\nreturn [{ json: s }];"
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000003",
+      "name": "Check sender",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function checkSender(update, s) {\n  const msg = (update && (update.message || update.edited_message)) || {};\n  const from = msg.from || {};\n  const chat_id = msg.chat && msg.chat.id;\n  const rep = s.REPS[String(from.id)];\n  const voice = msg.voice || msg.audio;\n  const base = { chat_id, message_id: msg.message_id, sent_at: new Date((msg.date || 0) * 1000).toISOString() };\n  if (!rep) return { ...base, ok: false, reply: 'Sorry, this bot only takes notes from the sales team.' };\n  if (!voice) return { ...base, ok: false, rep, reply: 'Hi ' + rep.name + ', send me a voice note after each visit and I will update Pipedrive for you.' };\n  if (voice.duration > s.MAX_SECONDS) return { ...base, ok: false, rep, reply: 'That note is over ' + Math.round(s.MAX_SECONDS / 60) + ' minutes. Please split it into shorter notes.' };\n  return { ...base, ok: true, rep, file_id: voice.file_id, duration: voice.duration };\n}\n\nfunction localDate(iso, tz) {\n  const p = new Intl.DateTimeFormat('en-CA', { timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date(iso));\n  const get = (t) => p.find((x) => x.type === t).value;\n  return get('year') + '-' + get('month') + '-' + get('day');\n}\n\n// ---- this step ----\nconst s = $('Settings').first().json;\n  const c = checkSender($('Telegram: voice note').first().json, s);\n  return [{ json: Object.assign(c, { today: c.sent_at ? localDate(c.sent_at, s.TIMEZONE) : s.TODAY }) }];"
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000004",
+      "name": "Rep with a voice note?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "voice",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000005",
+      "name": "Telegram: tell the sender",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        880,
+        180
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.reply }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "credentials": {
+        "telegramApi": {
+          "id": null,
+          "name": "Telegram bot (sales voice notes)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000006",
+      "name": "Pipedrive: open deals",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        880,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "https://api.pipedrive.com/v1/deals",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "pipedriveApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "user_id",
+              "value": "={{ $json.rep.pipedrive_user_id }}"
+            },
+            {
+              "name": "status",
+              "value": "open"
+            },
+            {
+              "name": "limit",
+              "value": "100"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "pipedriveApi": {
+          "id": null,
+          "name": "Pipedrive API token (sales team)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000007",
+      "name": "Telegram: get voice file",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "resource": "file",
+        "fileId": "={{ $('Check sender').first().json.file_id }}",
+        "download": true,
+        "additionalFields": {}
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": null,
+          "name": "Telegram bot (sales voice notes)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000008",
+      "name": "Transcribe voice note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1320,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/audio/transcriptions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            },
+            {
+              "name": "model",
+              "value": "whisper-1"
+            },
+            {
+              "name": "language",
+              "value": "en"
+            },
+            {
+              "name": "prompt",
+              "value": "={{ ($('Pipedrive: open deals').first().json.data || []).map(d => d.org_name + ', ' + (d.person_name || '')).join('; ').slice(0, 800) }}"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 120000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "OpenAI API key (voice transcription)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000009",
+      "name": "Prepare Claude request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1540,
+        0
+      ],
+      "parameters": {
+        "jsCode": "function claudeBody(o) {\n  const content = [];\n  if (o.pdfBase64) content.push({ type: 'document', source: { type: 'base64', media_type: 'application/pdf', data: o.pdfBase64 } });\n  const messages = (o.history || []).map((m) => ({ role: m.role, content: m.content }));\n  const last = messages[messages.length - 1];\n  if (last && last.role === 'user') { messages.pop(); content.push({ type: 'text', text: last.content }); } // keep roles alternating\n  content.push({ type: 'text', text: o.user });\n  messages.push({ role: 'user', content });\n  return {\n    model: o.model,\n    max_tokens: o.maxTokens || 8000,\n    system: o.system,\n    output_config: { effort: o.effort || 'low', format: { type: 'json_schema', schema: o.schema } },\n    fallbacks: 'default',\n    messages,\n  };\n}\n\nfunction noteSchema() {\n  const str = { type: 'string' };\n  const nstr = { type: ['string', 'null'] };\n  return {\n    type: 'object', additionalProperties: false, required: ['updates', 'unclear'],\n    properties: {\n      updates: { type: 'array', items: { type: 'object', additionalProperties: false,\n        required: ['deal_id', 'deal_match_text', 'confidence', 'note', 'stage_to', 'value', 'outcome', 'lost_reason', 'next_activity'],\n        properties: {\n          deal_id: { type: ['integer', 'null'] }, deal_match_text: str, confidence: { type: 'number' }, note: str,\n          stage_to: nstr, value: { type: ['number', 'null'] }, outcome: { type: 'string', enum: ['open', 'won', 'lost'] }, lost_reason: nstr,\n          next_activity: { type: ['object', 'null'], additionalProperties: false, required: ['type', 'subject', 'due_text', 'due_time'],\n            properties: { type: { type: 'string', enum: ['call', 'meeting', 'email', 'task'] }, subject: str, due_text: str, due_time: nstr } },\n        } } },\n      unclear: { type: 'array', items: str },\n    },\n  };\n}\n\nfunction notePrompt(s) {\n  return [\n    'You turn a salesperson\\'s voice note into Pipedrive updates for ' + s.COMPANY + '.',\n    'Pipedrive stages, in order: ' + Object.keys(s.STAGES).join(', ') + '.',\n    'Rules:',\n    '- One update per deal or task the rep talks about. Match deals only from the list you are given; use deal_id null when nothing fits.',\n    '- confidence is how sure you are about the deal match, from 0 to 1.',\n    '- note: a short, factual CRM note in the third person. Keep names, numbers and objections the rep said.',\n    '- stage_to: one stage name from the list, or null when the stage does not change. value: the new deal value, or null.',\n    '- next_activity.due_text: the rep\\'s own words for when (\"tomorrow\", \"the sixth of January\"). due_time as HH:MM 24-hour, or null.',\n    '- unclear: anything you could not place.',\n  ].join('\\n');\n}\n\nfunction noteUser(transcript, deals, rep, today) {\n  return 'Today: ' + today + '\\nRep: ' + rep.name + '\\nRep\\'s open deals:\\n' +\n    deals.map((d) => '- id ' + d.id + ': ' + d.title + ' | ' + d.org_name + ' | contact ' + (d.person_name || '-') + ' | stage ' + d.stage_name + ' | ' + d.currency + ' ' + d.value).join('\\n') +\n    '\\n\\nVoice note transcript:\\n' + transcript;\n}\n\n// ---- this step ----\nconst s = $('Settings').first().json;\n  const c = $('Check sender').first().json;\n  const stage = (id) => Object.keys(s.STAGES).find((k) => s.STAGES[k] === id) || String(id);\n  const deals = ($('Pipedrive: open deals').first().json.data || []).map((d) => ({ id: d.id, title: d.title, value: d.value, currency: d.currency, stage_id: d.stage_id,\n    stage_name: stage(d.stage_id), org_name: d.org_name, person_name: d.person_name }));\n  const transcript = String($input.first().json.text || '').trim();\n  return [{ json: { transcript, deals, request: claudeBody({ model: s.MODEL, effort: 'low', maxTokens: 4000, system: notePrompt(s), schema: noteSchema(), user: noteUser(transcript, deals, c.rep, c.today) }) } }];"
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000010",
+      "name": "Claude: read the note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1760,
+        0
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2026-10-21"
+            },
+            {
+              "name": "anthropic-beta",
+              "value": "server-side-fallback-2026-07-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.request) }}",
+        "options": {
+          "timeout": 300000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "httpHeaderAuth": {
+          "id": null,
+          "name": "Claude API key (x-api-key)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000011",
+      "name": "Plan changes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        0,
+        460
+      ],
+      "parameters": {
+        "jsCode": "function readClaude(res) {\n  if (!res || typeof res !== 'object') return { ok: false, problem: 'No answer from Claude' };\n  if (res.type === 'error' || res.error) {\n    const e = res.error;\n    return { ok: false, problem: 'Claude API error: ' + ((e && (e.message || (typeof e === 'string' && e))) || 'unknown') };\n  }\n  if (res.stop_reason === 'refusal') return { ok: false, problem: 'Claude declined this request' };\n  if (res.stop_reason === 'schema_enforcement_failed') return { ok: false, problem: 'Answer did not match the expected format' };\n  if (res.stop_reason === 'max_tokens') return { ok: false, problem: 'Answer was cut off' };\n  const block = (res.content || []).find((b) => b.type === 'text');\n  if (!block) return { ok: false, problem: 'Answer had no text' };\n  try { return { ok: true, data: JSON.parse(block.text) }; } catch (e) { return { ok: false, problem: 'Answer was not valid JSON' }; }\n}\n\nfunction ymd(d) {\n  const x = new Date(d);\n  return x.getUTCFullYear() + '-' + String(x.getUTCMonth() + 1).padStart(2, '0') + '-' + String(x.getUTCDate()).padStart(2, '0');\n}\n\nfunction addDays(dateText, days) {\n  const d = new Date(dateText + 'T12:00:00Z');\n  d.setUTCDate(d.getUTCDate() + days);\n  return ymd(d);\n}\n\nfunction money(n, cur) {\n  const sym = { GBP: '£', USD: '$', EUR: '€' }[cur || 'GBP'] || '';\n  return sym + Number(n || 0).toLocaleString('en-GB', { minimumFractionDigits: 0, maximumFractionDigits: 2 });\n}\n\nfunction resolveDue(text, today) {\n  if (!text) return null;\n  const t = String(text).toLowerCase();\n  const days = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday'];\n  const months = ['january', 'february', 'march', 'april', 'may', 'june', 'july', 'august', 'september', 'october', 'november', 'december'];\n  const ordinals = { first: 1, second: 2, third: 3, fourth: 4, fifth: 5, sixth: 6, seventh: 7, eighth: 8, ninth: 9, tenth: 10, eleventh: 11, twelfth: 12, thirteenth: 13, fourteenth: 14,\n    fifteenth: 15, sixteenth: 16, seventeenth: 17, eighteenth: 18, nineteenth: 19, twentieth: 20, 'twenty-first': 21, 'twenty-second': 22, 'twenty-third': 23, 'twenty-fourth': 24,\n    'twenty-fifth': 25, 'twenty-sixth': 26, 'twenty-seventh': 27, 'twenty-eighth': 28, 'twenty-ninth': 29, thirtieth: 30, 'thirty-first': 31 };\n  const dow = new Date(today + 'T12:00:00Z').getUTCDay();\n  if (/\\btoday\\b/.test(t)) return today;\n  if (/\\btomorrow\\b/.test(t)) return addDays(today, 1);\n  let m = t.match(/\\bin (\\d+) days?\\b/);\n  if (m) return addDays(today, Number(m[1]));\n  if (/\\bnext week\\b/.test(t)) return addDays(today, ((8 - dow) % 7) || 7);\n  for (let i = 0; i < 12; i++) {\n    const name = months[i];\n    const re1 = new RegExp('(\\\\d{1,2})(?:st|nd|rd|th)? (?:of )?' + name);\n    const re2 = new RegExp('(' + Object.keys(ordinals).join('|') + ') (?:of )?' + name);\n    const re3 = new RegExp(name + ' (\\\\d{1,2})(?:st|nd|rd|th)?');\n    const hit = t.match(re1) || t.match(re3);\n    const hitWord = t.match(re2);\n    const day = hit ? Number(hit[1]) : hitWord ? ordinals[hitWord[1]] : null;\n    if (day) {\n      let y = Number(today.slice(0, 4));\n      let d = y + '-' + String(i + 1).padStart(2, '0') + '-' + String(day).padStart(2, '0');\n      if (d < today) { y += 1; d = y + d.slice(4); }\n      return d;\n    }\n  }\n  for (let i = 0; i < 7; i++) {\n    if (new RegExp('\\\\b(next )?' + days[i] + '\\\\b').test(t)) {\n      let ahead = (i - dow + 7) % 7 || 7;\n      if (new RegExp('\\\\bnext ' + days[i]).test(t) && ahead < 7) ahead += 7;\n      return addDays(today, ahead);\n    }\n  }\n  return null;\n}\n\nfunction planChanges(read, deals, rep, s, today) {\n  if (!read.ok) return { ok: false, problem: read.problem, actions: [], confirm: 'Sorry, I could not read that note (' + read.problem + '). Nothing was changed.' };\n  const actions = [];\n  const done = [];\n  const ask = [];\n  const stageName = (id) => Object.keys(s.STAGES).find((k) => s.STAGES[k] === id) || String(id);\n  for (const u of read.data.updates) {\n    const deal = deals.find((d) => d.id === u.deal_id);\n    const sure = deal && u.confidence >= s.MIN_CONFIDENCE;\n    if (u.deal_id != null && !sure) { ask.push('Which deal did you mean by \"' + u.deal_match_text + '\"? I left it alone.'); continue; }\n    if (deal) {\n      actions.push({ kind: 'note', deal_id: deal.id, body: { deal_id: deal.id, content: '<b>Voice note from ' + rep.name + ', ' + today + '</b><br>' + u.note } });\n      const change = {};\n      const said = [];\n      if (u.outcome === 'lost') { change.status = 'lost'; change.lost_reason = u.lost_reason || 'Not given'; said.push('marked lost (' + change.lost_reason + ')'); }\n      if (u.outcome === 'won') { change.status = 'won'; said.push('marked won'); }\n      if (u.outcome === 'open' && u.stage_to) {\n        const id = s.STAGES[u.stage_to];\n        if (!id) ask.push('\"' + u.stage_to + '\" is not a stage in Pipedrive, so ' + deal.title + ' stays in ' + stageName(deal.stage_id) + '.');\n        else if (id !== deal.stage_id) { change.stage_id = id; said.push(stageName(deal.stage_id) + ' → ' + u.stage_to); }\n      }\n      if (u.value != null && u.value !== deal.value) {\n        if (deal.value > 0 && u.value > deal.value * s.MAX_VALUE_JUMP) ask.push('Is ' + money(u.value, deal.currency) + ' right for ' + deal.title + '? It was ' + money(deal.value, deal.currency) + ', so I did not change it.');\n        else { change.value = u.value; change.currency = deal.currency; said.push('value ' + money(deal.value, deal.currency) + ' → ' + money(u.value, deal.currency)); }\n      }\n      if (Object.keys(change).length) actions.push({ kind: 'deal', deal_id: deal.id, body: change });\n      done.push('✅ ' + deal.title + ': note added' + (said.length ? ', ' + said.join(', ') : ''));\n    } else if (!u.next_activity) {\n      ask.push('Which deal did you mean by \"' + u.deal_match_text + '\"? I left it alone.');\n      continue;\n    }\n    if (u.next_activity) {\n      const a = u.next_activity;\n      const due = resolveDue(a.due_text, today);\n      if (!due) { ask.push('When should \"' + a.subject + '\" happen? I could not tell from \"' + a.due_text + '\".'); continue; }\n      const body = { subject: a.subject, type: a.type, due_date: due, user_id: rep.pipedrive_user_id, done: 0 };\n      if (a.due_time && /^\\d{2}:\\d{2}$/.test(a.due_time)) body.due_time = a.due_time;\n      if (deal) body.deal_id = deal.id;\n      actions.push({ kind: 'activity', deal_id: deal ? deal.id : null, body });\n      done.push('📅 ' + a.subject + ' on ' + due + (body.due_time ? ' at ' + body.due_time : '') + (deal ? '' : ' (no deal linked)'));\n    }\n  }\n  for (const x of read.data.unclear) ask.push('Not sure what to do with: \"' + x + '\"');\n  const confirm = ['<b>Pipedrive updated from your voice note</b>', ...done];\n  if (ask.length) confirm.push('', '<b>Need your help</b>', ...ask.map((x) => '❓ ' + x));\n  if (!done.length && !ask.length) confirm.push('I did not find any deal updates in that note.');\n  return { ok: true, actions, confirm: confirm.join('\\n'), counts: { notes: actions.filter((a) => a.kind === 'note').length, deals: actions.filter((a) => a.kind === 'deal').length, activities: actions.filter((a) => a.kind === 'activity').length, questions: ask.length } };\n}\n\n// ---- this step ----\nconst s = $('Settings').first().json;\n  const c = $('Check sender').first().json;\n  const r = $('Prepare Claude request').first().json;\n  return [{ json: planChanges(readClaude($input.first().json), r.deals, c.rep, s, c.today) }];"
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000012",
+      "name": "Changes",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        220,
+        460
+      ],
+      "parameters": {
+        "jsCode": "const a = $input.first().json.actions || [];\n  return a.length ? a.map((x) => ({ json: x })) : [{ json: { kind: 'none' } }];"
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000013",
+      "name": "Which change?",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        440,
+        460
+      ],
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "note",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Note"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "deal",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Deal"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "activity",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Activity"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "strict",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.kind }}",
+                    "rightValue": "none",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "Nothing"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000014",
+      "name": "Pipedrive: add note",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        310
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pipedrive.com/v1/notes",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "pipedriveApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "pipedriveApi": {
+          "id": null,
+          "name": "Pipedrive API token (sales team)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000015",
+      "name": "Pipedrive: update deal",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        460
+      ],
+      "parameters": {
+        "method": "PUT",
+        "url": "=https://api.pipedrive.com/v1/deals/{{ $json.deal_id }}",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "pipedriveApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "pipedriveApi": {
+          "id": null,
+          "name": "Pipedrive API token (sales team)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000016",
+      "name": "Pipedrive: add activity",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        700,
+        610
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.pipedrive.com/v1/activities",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "pipedriveApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}",
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput",
+      "credentials": {
+        "pipedriveApi": {
+          "id": null,
+          "name": "Pipedrive API token (sales team)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000017",
+      "name": "All changes",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3,
+      "position": [
+        960,
+        460
+      ],
+      "parameters": {
+        "numberInputs": 4
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000018",
+      "name": "Confirmation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1180,
+        460
+      ],
+      "parameters": {
+        "jsCode": "const p = $('Plan changes').first().json;\n  const failed = $input.all().filter((i) => i.json.error || i.json.success === false).length;\n  return [{ json: { chat_id: $('Check sender').first().json.chat_id,\n    text: p.confirm + (failed ? '\\n\\n⚠️ ' + failed + ' change' + (failed > 1 ? 's' : '') + ' failed in Pipedrive. Please check ' + (failed > 1 ? 'them' : 'it') + '.' : '') } }];"
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000019",
+      "name": "Telegram: confirm to rep",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1400,
+        460
+      ],
+      "parameters": {
+        "chatId": "={{ $json.chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "parse_mode": "HTML",
+          "reply_to_message_id": "={{ $('Check sender').first().json.message_id }}"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "credentials": {
+        "telegramApi": {
+          "id": null,
+          "name": "Telegram bot (sales voice notes)"
+        }
+      }
+    },
+    {
+      "id": "d2000000-0000-4000-a000-000000000020",
+      "name": "Read me",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -330
+      ],
+      "parameters": {
+        "width": 1020,
+        "height": 280,
+        "content": "## Voice notes to Pipedrive (Telegram + transcription + Claude)\nSales reps send a voice note to the team bot after a visit or call. Only reps listed in **Settings** are accepted.\n- the note is transcribed, with the rep's company and contact names as spelling hints\n- Claude splits it into one update per deal: a CRM note, a new stage, a new value, won or lost with the reason, and the next call or task\n- code checks every change: the deal must be one of the rep's open deals, the stage must exist, a value more than 5x the old one is asked about, and \"tomorrow\" or \"the sixth of January\" becomes a real date\n- notes, deal changes and activities are saved in Pipedrive, then the rep gets a reply listing what changed and anything it needs them to clarify\n\n**Setup:** Telegram bot token, Pipedrive API token, transcription key, Claude key. Rep Telegram ids and Pipedrive stage ids live in **Settings**."
+      }
+    }
+  ],
+  "connections": {
+    "Telegram: voice note": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Check sender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check sender": {
+      "main": [
+        [
+          {
+            "node": "Rep with a voice note?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Rep with a voice note?": {
+      "main": [
+        [
+          {
+            "node": "Pipedrive: open deals",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram: tell the sender",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pipedrive: open deals": {
+      "main": [
+        [
+          {
+            "node": "Telegram: get voice file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Telegram: get voice file": {
+      "main": [
+        [
+          {
+            "node": "Transcribe voice note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Transcribe voice note": {
+      "main": [
+        [
+          {
+            "node": "Prepare Claude request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Claude request": {
+      "main": [
+        [
+          {
+            "node": "Claude: read the note",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: read the note": {
+      "main": [
+        [
+          {
+            "node": "Plan changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Plan changes": {
+      "main": [
+        [
+          {
+            "node": "Changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Changes": {
+      "main": [
+        [
+          {
+            "node": "Which change?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Which change?": {
+      "main": [
+        [
+          {
+            "node": "Pipedrive: add note",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pipedrive: update deal",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Pipedrive: add activity",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "All changes",
+            "type": "main",
+            "index": 3
+          }
+        ]
+      ]
+    },
+    "Pipedrive: add note": {
+      "main": [
+        [
+          {
+            "node": "All changes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Pipedrive: update deal": {
+      "main": [
+        [
+          {
+            "node": "All changes",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Pipedrive: add activity": {
+      "main": [
+        [
+          {
+            "node": "All changes",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "All changes": {
+      "main": [
+        [
+          {
+            "node": "Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Confirmation": {
+      "main": [
+        [
+          {
+            "node": "Telegram: confirm to rep",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Europe/London"
+  },
+  "pinData": {
+    "Telegram: voice note": [
+      {
+        "json": {
+          "update_id": 734002118,
+          "message": {
+            "message_id": 5521,
+            "from": {
+              "id": 6120045571,
+              "is_bot": false,
+              "first_name": "Marcus",
+              "last_name": "Bell",
+              "language_code": "en"
+            },
+            "chat": {
+              "id": 6120045571,
+              "first_name": "Marcus",
+              "last_name": "Bell",
+              "type": "private"
+            },
+            "date": 1798476012,
+            "voice": {
+              "duration": 52,
+              "mime_type": "audio/ogg",
+              "file_id": "AwACAgQAAxkBAAIVkWZ0xV5521hdLm8pQ",
+              "file_unique_id": "AgADk1UAAo5521",
+              "file_size": 83412
+            }
+          }
+        }
+      }
+    ],
+    "Pipedrive: open deals": [
+      {
+        "json": {
+          "success": true,
+          "data": [
+            {
+              "id": 418,
+              "title": "Harlow Dental - website + booking",
+              "value": 3600,
+              "currency": "GBP",
+              "stage_id": 3,
+              "status": "open",
+              "org_name": "Harlow Dental Care",
+              "person_name": "Priya Shah",
+              "user_id": {
+                "id": 2150311,
+                "name": "Marcus Bell"
+              }
+            },
+            {
+              "id": 422,
+              "title": "Kingsley Physio - new website",
+              "value": 2400,
+              "currency": "GBP",
+              "stage_id": 4,
+              "status": "open",
+              "org_name": "Kingsley Physiotherapy",
+              "person_name": "Tom Reid",
+              "user_id": {
+                "id": 2150311,
+                "name": "Marcus Bell"
+              }
+            },
+            {
+              "id": 431,
+              "title": "Bean & Barrel - website refresh",
+              "value": 1800,
+              "currency": "GBP",
+              "stage_id": 2,
+              "status": "open",
+              "org_name": "Bean & Barrel Cafe",
+              "person_name": "Lucy Hart",
+              "user_id": {
+                "id": 2150311,
+                "name": "Marcus Bell"
+              }
+            }
+          ],
+          "additional_data": {
+            "pagination": {
+              "start": 0,
+              "limit": 100,
+              "more_items_in_collection": false
+            }
+          }
+        }
+      }
+    ],
+    "Telegram: get voice file": [
+      {
+        "json": {
+          "file_id": "AwACAgQAAxkBAAIVkWZ0xV5521hdLm8pQ",
+          "file_unique_id": "AgADk1UAAo5521",
+          "file_size": 83412,
+          "file_path": "voice/file_118.oga"
+        }
+      }
+    ],
+    "Transcribe voice note": [
+      {
+        "json": {
+          "text": "Right, quick update after Harlow Dental. Spoke to Priya, the practice manager. They loved the online booking idea, so move them to proposal sent. They want the ten page site plus the booking automation, so put the deal at four thousand eight hundred. I'm calling her back on the sixth of January at ten to walk her through the proposal. Second one, Kingsley Physio. Tom rang to say they've gone with another agency, mainly on price, so mark that one as lost. Oh, and remind me to drop a brochure at the garage on Mill Lane tomorrow."
+        }
+      }
+    ],
+    "Claude: read the note": [
+      {
+        "json": {
+          "id": "msg_01wy5ve1j533o",
+          "type": "message",
+          "role": "assistant",
+          "model": "claude-opus-5-6",
+          "content": [
+            {
+              "type": "text",
+              "text": "{\"updates\":[{\"deal_id\":418,\"deal_match_text\":\"Harlow Dental\",\"confidence\":0.97,\"note\":\"Met Priya Shah (practice manager). They liked the online booking idea and want the ten-page site plus the booking automation. Deal value agreed at £4,800. Marcus will call Priya on 6 January at 10:00 to walk her through the proposal.\",\"stage_to\":\"Proposal sent\",\"value\":4800,\"outcome\":\"open\",\"lost_reason\":null,\"next_activity\":{\"type\":\"call\",\"subject\":\"Call Priya to walk through the proposal\",\"due_text\":\"on the sixth of January at ten\",\"due_time\":\"10:00\"}},{\"deal_id\":422,\"deal_match_text\":\"Kingsley Physio\",\"confidence\":0.95,\"note\":\"Tom Reid rang to say they have chosen another agency, mainly on price.\",\"stage_to\":null,\"value\":null,\"outcome\":\"lost\",\"lost_reason\":\"Chose another agency, mainly on price\",\"next_activity\":null},{\"deal_id\":null,\"deal_match_text\":\"the garage on Mill Lane\",\"confidence\":0.2,\"note\":\"Drop a brochure at the garage on Mill Lane.\",\"stage_to\":null,\"value\":null,\"outcome\":\"open\",\"lost_reason\":null,\"next_activity\":{\"type\":\"task\",\"subject\":\"Drop a brochure at the garage on Mill Lane\",\"due_text\":\"tomorrow\",\"due_time\":null}}],\"unclear\":[]}"
+            }
+          ],
+          "stop_reason": "end_turn",
+          "usage": {
+            "input_tokens": 0,
+            "output_tokens": 0
+          }
+        }
+      }
+    ],
+    "Pipedrive: add note": [
+      {
+        "json": {
+          "success": true,
+          "data": {
+            "id": 88121,
+            "deal_id": 418,
+            "content": "<b>Voice note from Marcus Bell, 2026-12-28</b><br>Met Priya Shah (practice manager). They liked the online booking idea and want the ten-page site plus the booking automation. Deal value agreed at £4,800. Marcus will call Priya on 6 January at 10:00 to walk her through the proposal.",
+            "user_id": 2150311,
+            "add_time": "2026-12-28 16:40:30",
+            "update_time": "2026-12-28 16:40:30",
+            "active_flag": true
+          }
+        }
+      },
+      {
+        "json": {
+          "success": true,
+          "data": {
+            "id": 88122,
+            "deal_id": 422,
+            "content": "<b>Voice note from Marcus Bell, 2026-12-28</b><br>Tom Reid rang to say they have chosen another agency, mainly on price.",
+            "user_id": 2150311,
+            "add_time": "2026-12-28 16:40:31",
+            "update_time": "2026-12-28 16:40:31",
+            "active_flag": true
+          }
+        }
+      }
+    ],
+    "Pipedrive: update deal": [
+      {
+        "json": {
+          "success": true,
+          "data": {
+            "id": 418,
+            "title": "Harlow Dental - website + booking",
+            "value": 4800,
+            "currency": "GBP",
+            "stage_id": 4,
+            "status": "open",
+            "org_name": "Harlow Dental Care",
+            "person_name": "Priya Shah",
+            "user_id": {
+              "id": 2150311,
+              "name": "Marcus Bell"
+            },
+            "update_time": "2026-12-28 16:40:33"
+          }
+        }
+      },
+      {
+        "json": {
+          "success": true,
+          "data": {
+            "id": 422,
+            "title": "Kingsley Physio - new website",
+            "value": 2400,
+            "currency": "GBP",
+            "stage_id": 4,
+            "status": "lost",
+            "org_name": "Kingsley Physiotherapy",
+            "person_name": "Tom Reid",
+            "user_id": {
+              "id": 2150311,
+              "name": "Marcus Bell"
+            },
+            "lost_reason": "Chose another agency, mainly on price",
+            "update_time": "2026-12-28 16:40:33",
+            "lost_time": "2026-12-28 16:40:33"
+          }
+        }
+      }
+    ],
+    "Pipedrive: add activity": [
+      {
+        "json": {
+          "success": true,
+          "data": {
+            "id": 30551,
+            "subject": "Call Priya to walk through the proposal",
+            "type": "call",
+            "due_date": "2027-01-06",
+            "user_id": 2150311,
+            "done": 0,
+            "due_time": "10:00",
+            "deal_id": 418,
+            "deal_title": "Harlow Dental - website + booking",
+            "owner_name": "Marcus Bell",
+            "add_time": "2026-12-28 16:40:34"
+          }
+        }
+      },
+      {
+        "json": {
+          "success": true,
+          "data": {
+            "id": 30552,
+            "subject": "Drop a brochure at the garage on Mill Lane",
+            "type": "task",
+            "due_date": "2026-12-29",
+            "user_id": 2150311,
+            "done": 0,
+            "due_time": "",
+            "deal_title": null,
+            "owner_name": "Marcus Bell",
+            "add_time": "2026-12-28 16:40:34"
+          }
+        }
+      }
+    ],
+    "Telegram: confirm to rep": [
+      {
+        "json": {
+          "message_id": 5522,
+          "from": {
+            "id": 7731002281,
+            "is_bot": true,
+            "first_name": "Northgate CRM",
+            "username": "northgate_crm_bot"
+          },
+          "chat": {
+            "id": 6120045571,
+            "first_name": "Marcus",
+            "last_name": "Bell",
+            "type": "private"
+          },
+          "date": 1798476036,
+          "reply_to_message": {
+            "message_id": 5521
+          },
+          "text": "Pipedrive updated from your voice note\n✅ Harlow Dental - website + booking: note added, Meeting held → Proposal sent, value £3,600 → £4,800\n📅 Call Priya to walk through the proposal on 2027-01-06 at 10:00\n✅ Kingsley Physio - new website: note added, marked lost (Chose another agency, mainly on price)\n📅 Drop a brochure at the garage on Mill Lane on 2026-12-29 (no deal linked)"
+        }
+      }
+    ],
+    "Telegram: tell the sender": [
+      {
+        "json": {
+          "message_id": 5523,
+          "chat": {
+            "id": 6120045571,
+            "first_name": "Marcus",
+            "last_name": "Bell",
+            "type": "private"
+          },
+          "date": 1798476036,
+          "text": "reply"
+        }
+      }
+    ]
+  }
+}

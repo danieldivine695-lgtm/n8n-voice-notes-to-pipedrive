@@ -1,0 +1,121 @@
+{
+  "settings": {
+    "COMPANY": "Northgate Digital",
+    "MODEL": "claude-opus-5-6",
+    "TIMEZONE": "Europe/London",
+    "MAX_SECONDS": 300,
+    "MIN_CONFIDENCE": 0.75,
+    "MAX_VALUE_JUMP": 5,
+    "REPS": {
+      "6120045571": {
+        "name": "Marcus Bell",
+        "pipedrive_user_id": 2150311
+      }
+    },
+    "STAGES": {
+      "Lead in": 1,
+      "Contact made": 2,
+      "Meeting held": 3,
+      "Proposal sent": 4,
+      "Negotiation": 5
+    }
+  },
+  "telegramVoice": {
+    "update_id": 734002118,
+    "message": {
+      "message_id": 5521,
+      "from": {
+        "id": 6120045571,
+        "is_bot": false,
+        "first_name": "Marcus",
+        "last_name": "Bell",
+        "language_code": "en"
+      },
+      "chat": {
+        "id": 6120045571,
+        "first_name": "Marcus",
+        "last_name": "Bell",
+        "type": "private"
+      },
+      "date": 1798476012,
+      "voice": {
+        "duration": 52,
+        "mime_type": "audio/ogg",
+        "file_id": "AwACAgQAAxkBAAIVkWZ0xV5521hdLm8pQ",
+        "file_unique_id": "AgADk1UAAo5521",
+        "file_size": 83412
+      }
+    }
+  },
+  "pipedriveDeals": {
+    "success": true,
+    "data": [
+      {
+        "id": 418,
+        "title": "Harlow Dental - website + booking",
+        "value": 3600,
+        "currency": "GBP",
+        "stage_id": 3,
+        "status": "open",
+        "org_name": "Harlow Dental Care",
+        "person_name": "Priya Shah",
+        "user_id": {
+          "id": 2150311,
+          "name": "Marcus Bell"
+        }
+      },
+      {
+        "id": 422,
+        "title": "Kingsley Physio - new website",
+        "value": 2400,
+        "currency": "GBP",
+        "stage_id": 4,
+        "status": "open",
+        "org_name": "Kingsley Physiotherapy",
+        "person_name": "Tom Reid",
+        "user_id": {
+          "id": 2150311,
+          "name": "Marcus Bell"
+        }
+      },
+      {
+        "id": 431,
+        "title": "Bean & Barrel - website refresh",
+        "value": 1800,
+        "currency": "GBP",
+        "stage_id": 2,
+        "status": "open",
+        "org_name": "Bean & Barrel Cafe",
+        "person_name": "Lucy Hart",
+        "user_id": {
+          "id": 2150311,
+          "name": "Marcus Bell"
+        }
+      }
+    ],
+    "additional_data": {
+      "pagination": {
+        "start": 0,
+        "limit": 100,
+        "more_items_in_collection": false
+      }
+    }
+  },
+  "noteAnswer": {
+    "id": "msg_01zxqimsis27",
+    "type": "message",
+    "role": "assistant",
+    "model": "claude-opus-5-6",
+    "content": [
+      {
+        "type": "text",
+        "text": "{\"updates\":[{\"deal_id\":418,\"deal_match_text\":\"Harlow Dental\",\"confidence\":0.97,\"note\":\"Met Priya Shah (practice manager). They liked the online booking idea and want the ten-page site plus the booking automation. Deal value agreed at £4,800. Marcus will call Priya on 6 January at 10:00 to walk her through the proposal.\",\"stage_to\":\"Proposal sent\",\"value\":4800,\"outcome\":\"open\",\"lost_reason\":null,\"next_activity\":{\"type\":\"call\",\"subject\":\"Call Priya to walk through the proposal\",\"due_text\":\"on the sixth of January at ten\",\"due_time\":\"10:00\"}},{\"deal_id\":422,\"deal_match_text\":\"Kingsley Physio\",\"confidence\":0.95,\"note\":\"Tom Reid rang to say they have chosen another agency, mainly on price.\",\"stage_to\":null,\"value\":null,\"outcome\":\"lost\",\"lost_reason\":\"Chose another agency, mainly on price\",\"next_activity\":null},{\"deal_id\":null,\"deal_match_text\":\"the garage on Mill Lane\",\"confidence\":0.2,\"note\":\"Drop a brochure at the garage on Mill Lane.\",\"stage_to\":null,\"value\":null,\"outcome\":\"open\",\"lost_reason\":null,\"next_activity\":{\"type\":\"task\",\"subject\":\"Drop a brochure at the garage on Mill Lane\",\"due_text\":\"tomorrow\",\"due_time\":null}}],\"unclear\":[]}"
+      }
+    ],
+    "stop_reason": "end_turn",
+    "usage": {
+      "input_tokens": 0,
+      "output_tokens": 0
+    }
+  }
+}
